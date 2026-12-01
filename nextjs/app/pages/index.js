@@ -1,66 +1,41 @@
 import Head from 'next/head'
-import styles from '../styles/Home.module.css'
+import Link from 'next/link'
+import { formatDate } from '../lib/client'
+import { listPublishedNovels } from '../lib/db'
 
-export default function Home() {
+const SITE_NAME = process.env.SITE_NAME || '小説ライブラリ'
+
+export const getServerSideProps = async () => ({
+  props: { novels: listPublishedNovels(), siteName: SITE_NAME },
+})
+
+export default function Home({ novels, siteName }) {
   return (
-    <div className={styles.container}>
+    <div className="page reader-page">
       <Head>
-        <title>Create Next App</title>
-        <link rel="icon" href="/favicon.ico" />
+        <title>{siteName}</title>
       </Head>
-
-      <main className={styles.main}>
-        <h1 className={styles.title}>
-          Welcome to <a href="https://nextjs.org">Next.js</a> on Docker!
-        </h1>
-
-        <p className={styles.description}>
-          Get started by editing{' '}
-          <code className={styles.code}>pages/index.js</code>
-        </p>
-
-        <div className={styles.grid}>
-          <a href="https://nextjs.org/docs" className={styles.card}>
-            <h3>Documentation &rarr;</h3>
-            <p>Find in-depth information about Next.js features and API.</p>
-          </a>
-
-          <a href="https://nextjs.org/learn" className={styles.card}>
-            <h3>Learn &rarr;</h3>
-            <p>Learn about Next.js in an interactive course with quizzes!</p>
-          </a>
-
-          <a
-            href="https://github.com/vercel/next.js/tree/canary/examples"
-            className={styles.card}
-          >
-            <h3>Examples &rarr;</h3>
-            <p>Discover and deploy boilerplate example Next.js projects.</p>
-          </a>
-
-          <a
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=default-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-            className={styles.card}
-          >
-            <h3>Deploy &rarr;</h3>
-            <p>
-              Instantly deploy your Next.js site to a public URL with Vercel.
-            </p>
-          </a>
-        </div>
-      </main>
-
-      <footer className={styles.footer}>
-        <a
-          href="https://vercel.com?utm_source=create-next-app&utm_medium=default-template&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Powered by{' '}
-          <img src="/vercel.svg" alt="Vercel Logo" className={styles.logo} />
-        </a>
+      <header className="site-head">
+        <h1>{siteName}</h1>
+      </header>
+      <ul className="novel-list">
+        {novels.map((novel) => (
+          <li key={novel.id}>
+            <Link href={`/novels/${novel.id}`} className="novel-card">
+              <span className="novel-card-title">{novel.title}</span>
+              {novel.synopsis && <span className="synopsis-preview">{novel.synopsis}</span>}
+              <span className="muted small">
+                全 {novel.episodeCount} 話 ・ 更新 {formatDate(novel.updatedAt)}
+              </span>
+            </Link>
+          </li>
+        ))}
+        {!novels.length && <li className="empty">公開中の作品はまだありません。</li>}
+      </ul>
+      <footer className="site-foot">
+        <Link href="/admin" className="muted small">
+          管理
+        </Link>
       </footer>
     </div>
   )
