@@ -1,6 +1,7 @@
 import Head from 'next/head'
 import Link from 'next/link'
 import { useState } from 'react'
+import Sheet from '../../components/Sheet'
 import { adminPage } from '../../lib/auth'
 import { listNovels } from '../../lib/db'
 import { api, formatDate } from '../../lib/client'
@@ -8,6 +9,7 @@ import { api, formatDate } from '../../lib/client'
 export const getServerSideProps = adminPage(async () => ({ props: { novels: listNovels() } }))
 
 export default function AdminHome({ novels }) {
+  const [sheetOpen, setSheetOpen] = useState(false)
   const [title, setTitle] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -32,53 +34,62 @@ export default function AdminHome({ novels }) {
   }
 
   return (
-    <div className="page admin-home">
+    <div className="app-screen">
       <Head>
-        <title>管理画面</title>
+        <title>執筆ルーム</title>
         <meta name="robots" content="noindex" />
       </Head>
-      <header className="page-head">
-        <h1>執筆ルーム</h1>
-        <span className="mindmap-spacer" />
-        <Link href="/" className="link">
-          公開サイトを見る
-        </Link>
-        <button type="button" className="btn btn-small" onClick={logout}>
-          ログアウト
-        </button>
+      <header className="large-header">
+        <h1>作品</h1>
+        <div className="large-header-actions">
+          <Link href="/" className="link">
+            公開サイト
+          </Link>
+          <button type="button" className="link-button muted" onClick={logout}>
+            ログアウト
+          </button>
+        </div>
       </header>
-      <form className="new-novel" onSubmit={create}>
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="新しい作品のタイトル"
-          maxLength={200}
-          aria-label="新しい作品のタイトル"
-        />
-        <button className="btn btn-primary" disabled={busy || !title.trim()}>
-          作品を作る
-        </button>
-      </form>
-      {error && <p className="error">{error}</p>}
-      <ul className="novel-list">
-        {novels.map((novel) => (
-          <li key={novel.id}>
-            <Link href={`/admin/novels/${novel.id}`} className="novel-card">
-              <span className="novel-card-title">
-                {novel.title}
-                <span className={novel.status === 'published' ? 'badge badge-public' : 'badge'}>
-                  {novel.status === 'published' ? '公開中' : '非公開'}
+      <main className="screen-body">
+        <ul className="novel-list">
+          {novels.map((novel) => (
+            <li key={novel.id}>
+              <Link href={`/admin/novels/${novel.id}`} className="novel-card">
+                <span className="novel-card-title">
+                  {novel.title}
+                  <span className={novel.status === 'published' ? 'badge badge-public' : 'badge'}>
+                    {novel.status === 'published' ? '公開中' : '非公開'}
+                  </span>
                 </span>
-              </span>
-              <span className="muted small">
-                {novel.episodeCount} 話（公開 {novel.publishedEpisodeCount}） ・ {novel.charCount.toLocaleString()} 文字 ・ 更新{' '}
-                {formatDate(novel.updatedAt)}
-              </span>
-            </Link>
-          </li>
-        ))}
-        {!novels.length && <li className="empty">まだ作品がありません。タイトルを入力して作り始めましょう。</li>}
-      </ul>
+                <span className="muted small">
+                  {novel.episodeCount} 話（公開 {novel.publishedEpisodeCount}） ・ {novel.charCount.toLocaleString()} 文字 ・ 更新{' '}
+                  {formatDate(novel.updatedAt)}
+                </span>
+              </Link>
+            </li>
+          ))}
+          {!novels.length && <li className="empty">まだ作品がありません。右下の「＋」から作り始めましょう。</li>}
+        </ul>
+      </main>
+      <button type="button" className="fab" aria-label="新しい作品を作る" onClick={() => setSheetOpen(true)}>
+        ＋
+      </button>
+      <Sheet open={sheetOpen} title="新しい作品" onClose={() => setSheetOpen(false)}>
+        <form className="sheet-form" onSubmit={create}>
+          <input
+            autoFocus
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            placeholder="作品のタイトル"
+            maxLength={200}
+            aria-label="作品のタイトル"
+          />
+          {error && <p className="error">{error}</p>}
+          <button className="btn btn-primary btn-large" disabled={busy || !title.trim()}>
+            作品を作る
+          </button>
+        </form>
+      </Sheet>
     </div>
   )
 }

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
-// Saves `value` shortly after it stops changing. Pending changes are flushed on unmount.
+const RETRY_MS = 5000
+
+// Saves `value` shortly after it stops changing. Pending changes are flushed when the app is
+// backgrounded (common on mobile), on unmount, and retried after network failures.
 // status: 'saved' | 'dirty' | 'saving' | 'error'
 export function useAutosave(value, save, { delay = 1200 } = {}) {
   const key = JSON.stringify(value)
@@ -10,6 +13,8 @@ export function useAutosave(value, save, { delay = 1200 } = {}) {
   const saved = useRef(key)
   const saveRef = useRef(save)
   const timer = useRef(null)
+  const retryTimer = useRef(null)
+  const mounted = useRef(true)
   const chain = useRef(Promise.resolve())
 
   latest.current = key
@@ -18,6 +23,7 @@ export function useAutosave(value, save, { delay = 1200 } = {}) {
 
   const flush = useCallback(() => {
     clearTimeout(timer.current)
+    clearTimeout(retryTimer.current)
     if (latest.current === saved.current) return chain.current
     const snapshotKey = latest.current
     const snapshot = valueRef.current
@@ -30,6 +36,9 @@ export function useAutosave(value, save, { delay = 1200 } = {}) {
       } catch (error) {
         console.error(error)
         setStatus('error')
+        if (error && error.network && mounted.current) {
+          retryTimer.current = setTimeout(flush, RETRY_MS)
+        }
       }
     })
     return chain.current
@@ -42,7 +51,14 @@ export function useAutosave(value, save, { delay = 1200 } = {}) {
     return () => clearTimeout(timer.current)
   }, [key, delay, flush])
 
-  useEffect(() => () => void flush(), [flush])
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(retryTimer.current)
+      flush()
+    }
+  }, [flush])
 
   useEffect(() => {
     const onBeforeUnload = (event) => {
@@ -52,8 +68,20 @@ export function useAutosave(value, save, { delay = 1200 } = {}) {
         event.returnValue = ''
       }
     }
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flush()
+    }
+    const onOnline = () => flush()
     window.addEventListener('beforeunload', onBeforeUnload)
-    return () => window.removeEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('online', onOnline)
+    document.addEventListener('visibilitychange', onHide)
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('pagehide', flush)
+      window.removeEventListener('online', onOnline)
+      document.removeEventListener('visibilitychange', onHide)
+    }
   }, [flush])
 
   return { status, flush }

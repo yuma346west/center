@@ -69,7 +69,7 @@ function tidyLayout(nodes) {
   })
 }
 
-export default function MindMap({ novelId, novelTitle, initialNodes }) {
+export default function MindMap({ novelId, novelTitle, initialNodes, onNodesChange }) {
   const [nodes, setNodes] = useState(() =>
     initialNodes.length ? initialNodes : [{ id: 'root', parentId: null, text: novelTitle, x: 0, y: 0 }]
   )
@@ -81,6 +81,9 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
   const viewRef = useRef(view)
   const dragRef = useRef(null)
   const editingRef = useRef(null)
+  const pointersRef = useRef(new Map())
+  const lastTapRef = useRef({ id: null, time: 0 })
+  const pendingEditRef = useRef(null)
   viewRef.current = view
 
   const autosave = useAutosave({ nodes }, (value) => api('PUT', `/api/admin/novels/${novelId}/map`, value), {
@@ -88,6 +91,10 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
   })
 
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
+
+  useEffect(() => {
+    if (onNodesChange) onNodesChange(nodes)
+  }, [nodes, onNodesChange])
 
   const fitView = useCallback((list) => {
     const el = canvasRef.current
@@ -129,6 +136,14 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
 
   const focusCanvas = () => canvasRef.current && canvasRef.current.focus({ preventScroll: true })
 
+  // On narrow screens the on-screen keyboard covers the lower half, so move the node near the top.
+  const revealForKeyboard = (node) => {
+    const el = canvasRef.current
+    if (!el || !window.matchMedia('(max-width: 720px)').matches) return
+    const z = viewRef.current.z
+    setView((v) => ({ ...v, x: el.clientWidth / 2 - node.x * z, y: 90 - node.y * z }))
+  }
+
   const startEditing = (id) => {
     const node = byId.get(id)
     if (!node) return
@@ -136,6 +151,7 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
     editingRef.current = id
     setEditingId(id)
     setDraft(node.text)
+    revealForKeyboard(node)
   }
 
   const commitEdit = () => {
@@ -178,6 +194,7 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
     editingRef.current = node.id
     setEditingId(node.id)
     setDraft('')
+    revealForKeyboard(node)
   }
 
   const addSibling = (id) => {
@@ -215,12 +232,12 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
   }
 
   const onNodePointerDown = (event, node) => {
-    if (editingId === node.id || event.button !== 0) return
+    if (editingId === node.id || event.button !== 0 || pointersRef.current.size > 1) return
     event.stopPropagation()
     setSelectedId(node.id)
     const ids = event.altKey ? [node.id] : descendantIds(nodes, node.id)
     const origin = new Map(ids.map((id) => [id, { x: byId.get(id).x, y: byId.get(id).y }]))
-    dragRef.current = { type: 'node', startX: event.clientX, startY: event.clientY, origin, moved: false }
+    dragRef.current = { type: 'node', id: node.id, startX: event.clientX, startY: event.clientY, origin, moved: false }
     event.currentTarget.setPointerCapture(event.pointerId)
     focusCanvas()
   }
@@ -240,6 +257,23 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
     )
   }
 
+  const onNodePointerUp = (event, node) => {
+    const drag = dragRef.current
+    if (drag && drag.type === 'node' && !drag.moved && event.pointerType === 'touch') {
+      const last = lastTapRef.current
+      const now = Date.now()
+      if (last.id === node.id && now - last.time < 350) {
+        lastTapRef.current = { id: null, time: 0 }
+        // Editing starts on the click that follows: the compatibility mouse events fired after
+        // pointerup would otherwise move focus away from the freshly mounted textarea.
+        pendingEditRef.current = node.id
+      } else {
+        lastTapRef.current = { id: node.id, time: now }
+      }
+    }
+    onPointerUp(event)
+  }
+
   const onPointerUp = (event) => {
     dragRef.current = null
     if (event.currentTarget.hasPointerCapture && event.currentTarget.hasPointerCapture(event.pointerId)) {
@@ -248,7 +282,7 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
   }
 
   const onCanvasPointerDown = (event) => {
-    if (event.button !== 0) return
+    if (event.button !== 0 || pointersRef.current.size > 1) return
     dragRef.current = {
       type: 'pan',
       startX: event.clientX,
@@ -275,6 +309,46 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
     onPointerUp(event)
   }
 
+  const pinchGeometry = () => {
+    const rect = canvasRef.current.getBoundingClientRect()
+    const [a, b] = [...pointersRef.current.values()]
+    return {
+      dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+      cx: (a.x + b.x) / 2 - rect.left,
+      cy: (a.y + b.y) / 2 - rect.top,
+    }
+  }
+
+  const onPointerDownCapture = (event) => {
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    if (pointersRef.current.size === 2) {
+      dragRef.current = { type: 'pinch', start: pinchGeometry(), view: { ...viewRef.current } }
+    }
+  }
+
+  const onPointerMoveCapture = (event) => {
+    if (!pointersRef.current.has(event.pointerId)) return
+    pointersRef.current.set(event.pointerId, { x: event.clientX, y: event.clientY })
+    const drag = dragRef.current
+    if (drag && drag.type === 'pinch' && pointersRef.current.size === 2) {
+      const now = pinchGeometry()
+      const z = clamp(drag.view.z * (now.dist / drag.start.dist), MIN_ZOOM, MAX_ZOOM)
+      const ratio = z / drag.view.z
+      setView({
+        z,
+        x: now.cx - (drag.start.cx - drag.view.x) * ratio,
+        y: now.cy - (drag.start.cy - drag.view.y) * ratio,
+      })
+    }
+  }
+
+  const onPointerEndCapture = (event) => {
+    pointersRef.current.delete(event.pointerId)
+    if (dragRef.current && dragRef.current.type === 'pinch' && pointersRef.current.size < 2) {
+      dragRef.current = null
+    }
+  }
+
   const zoomBy = (factor) => {
     const el = canvasRef.current
     const current = viewRef.current
@@ -297,13 +371,13 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
     <div className="mindmap">
       <div className="mindmap-bar">
         <button type="button" className="btn btn-small" disabled={!selected} onClick={() => addChild(selectedId)}>
-          子ノード追加 (Tab)
+          子を追加<span className="kbd-hint"> (Tab)</span>
         </button>
         <button type="button" className="btn btn-small" disabled={!selected} onClick={() => addSibling(selectedId)}>
-          兄弟ノード追加 (Enter)
+          兄弟を追加<span className="kbd-hint"> (Enter)</span>
         </button>
         <button type="button" className="btn btn-small" disabled={!selected} onClick={() => startEditing(selectedId)}>
-          編集 (F2 / ダブルクリック)
+          編集<span className="kbd-hint"> (F2 / ダブルクリック)</span>
         </button>
         <button
           type="button"
@@ -311,7 +385,7 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
           disabled={!selected || !selected.parentId}
           onClick={() => removeNode(selectedId)}
         >
-          削除 (Del)
+          削除<span className="kbd-hint"> (Del)</span>
         </button>
         <span className="mindmap-spacer" />
         <button type="button" className="btn btn-small" onClick={tidy}>
@@ -333,6 +407,10 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
         className="mindmap-canvas"
         tabIndex={0}
         onKeyDown={onKeyDown}
+        onPointerDownCapture={onPointerDownCapture}
+        onPointerMoveCapture={onPointerMoveCapture}
+        onPointerUpCapture={onPointerEndCapture}
+        onPointerCancelCapture={onPointerEndCapture}
         onPointerDown={onCanvasPointerDown}
         onPointerMove={onCanvasPointerMove}
         onPointerUp={onCanvasPointerUp}
@@ -364,7 +442,13 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
                 style={{ left: node.x, top: node.y }}
                 onPointerDown={(e) => onNodePointerDown(e, node)}
                 onPointerMove={onNodePointerMove}
-                onPointerUp={onPointerUp}
+                onPointerUp={(e) => onNodePointerUp(e, node)}
+                onClick={() => {
+                  if (pendingEditRef.current === node.id) {
+                    pendingEditRef.current = null
+                    startEditing(node.id)
+                  }
+                }}
                 onDoubleClick={() => startEditing(node.id)}
               >
                 {editing ? (
@@ -397,9 +481,10 @@ export default function MindMap({ novelId, novelTitle, initialNodes }) {
             )
           })}
         </div>
-        <p className="mindmap-help">
+        <p className="mindmap-help desktop-only">
           ドラッグで移動（配下も一緒に動きます。Alt を押しながらで単独移動）／背景ドラッグで画面移動／ホイールで拡大縮小
         </p>
+        <p className="mindmap-help mobile-only">タップで選択・ダブルタップで編集・ドラッグで移動・2本指で拡大縮小</p>
       </div>
     </div>
   )

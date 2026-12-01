@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 import { api, countChars, formatDate } from '../lib/client'
 import { useAutosave } from '../lib/useAutosave'
+import { useDetailNav } from '../lib/useDetailNav'
+import MoreMenu from './MoreMenu'
 import SaveStatus from './SaveStatus'
 
-function EpisodeEditor({ episode, onSaved, onStatusChange, onDelete }) {
+function EpisodeEditor({ episode, onSaved, onStatusChange, onDelete, onBack }) {
   const [title, setTitle] = useState(episode.title)
   const [body, setBody] = useState(episode.body)
   const [status, setStatus] = useState(episode.status)
@@ -43,6 +45,9 @@ function EpisodeEditor({ episode, onSaved, onStatusChange, onDelete }) {
   return (
     <div className="editor">
       <div className="editor-bar">
+        <button type="button" className="icon-btn mobile-only" aria-label="話一覧に戻る" onClick={onBack}>
+          ‹
+        </button>
         <input
           className="editor-title"
           value={title}
@@ -50,14 +55,15 @@ function EpisodeEditor({ episode, onSaved, onStatusChange, onDelete }) {
           placeholder="話のタイトル"
           maxLength={200}
         />
-        <span className="muted">{countChars(body).toLocaleString()} 文字</span>
-        <SaveStatus status={autosave.status} onRetry={autosave.flush} />
-        <button type="button" className={status === 'published' ? 'btn' : 'btn btn-primary'} disabled={busy} onClick={togglePublish}>
+        <button type="button" className={status === 'published' ? 'btn btn-small' : 'btn btn-small btn-primary'} disabled={busy} onClick={togglePublish}>
           {status === 'published' ? '非公開に戻す' : '公開する'}
         </button>
-        <button type="button" className="btn btn-danger" onClick={onDelete}>
-          削除
-        </button>
+        <MoreMenu items={[{ label: 'この話を削除', danger: true, onClick: onDelete }]} />
+      </div>
+      <div className="editor-meta">
+        <span>{countChars(body).toLocaleString()} 文字</span>
+        <span>{status === 'published' ? '公開中' : '下書き'}</span>
+        <SaveStatus status={autosave.status} onRetry={autosave.flush} />
       </div>
       <textarea
         className="editor-body"
@@ -70,20 +76,25 @@ function EpisodeEditor({ episode, onSaved, onStatusChange, onDelete }) {
   )
 }
 
-export default function EpisodesPanel({ novelId, initialEpisodes }) {
+export default function EpisodesPanel({ novelId, initialEpisodes, active }) {
   const [episodes, setEpisodes] = useState(initialEpisodes)
   const [current, setCurrent] = useState(null)
   const [loadingId, setLoadingId] = useState(null)
   const [error, setError] = useState('')
   const [collapsed, setCollapsed] = useState(false)
+  const nav = useDetailNav()
 
-  const select = async (id) => {
-    if (current && current.id === id) return
+  const select = async (id, { openDetail = true } = {}) => {
     setError('')
+    if (current && current.id === id) {
+      if (openDetail) nav.open()
+      return
+    }
     setLoadingId(id)
     try {
       const episode = await api('GET', `/api/admin/episodes/${id}`)
       setCurrent(episode)
+      if (openDetail) nav.open()
     } catch (e) {
       setError(e.message)
     } finally {
@@ -92,9 +103,14 @@ export default function EpisodesPanel({ novelId, initialEpisodes }) {
   }
 
   useEffect(() => {
-    if (initialEpisodes.length) select(initialEpisodes[0].id)
+    if (initialEpisodes.length) select(initialEpisodes[0].id, { openDetail: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
+
+  useEffect(() => {
+    if (!active) nav.close()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active])
 
   const replaceSummary = (summary) =>
     setEpisodes((list) => list.map((e) => (e.id === summary.id ? { ...e, ...summary } : e)))
@@ -106,6 +122,7 @@ export default function EpisodesPanel({ novelId, initialEpisodes }) {
       const { body, ...summary } = created
       setEpisodes((list) => [...list, summary])
       setCurrent(created)
+      nav.open()
     } catch (e) {
       setError(e.message)
     }
@@ -126,14 +143,17 @@ export default function EpisodesPanel({ novelId, initialEpisodes }) {
       const rest = episodes.filter((e) => e.id !== current.id)
       setEpisodes(rest)
       setCurrent(null)
-      if (rest.length) select(rest[0].id)
+      nav.close()
+      if (rest.length) select(rest[0].id, { openDetail: false })
     } catch (e) {
       setError(e.message)
     }
   }
 
+  const classes = ['split', nav.detail ? 'show-detail' : '', collapsed ? 'split-collapsed' : ''].join(' ')
+
   return (
-    <div className={`split ${collapsed ? 'split-collapsed' : ''}`}>
+    <div className={classes}>
       <aside className="sidebar">
         <div className="sidebar-head">
           <strong>話一覧</strong>
@@ -174,7 +194,7 @@ export default function EpisodesPanel({ novelId, initialEpisodes }) {
         </ul>
       </aside>
       <section className="pane">
-        <button type="button" className="sidebar-toggle" onClick={() => setCollapsed((v) => !v)}>
+        <button type="button" className="sidebar-toggle desktop-only" onClick={() => setCollapsed((v) => !v)}>
           {collapsed ? '一覧を表示' : '集中モード（一覧を隠す）'}
         </button>
         {current ? (
@@ -184,6 +204,7 @@ export default function EpisodesPanel({ novelId, initialEpisodes }) {
             onSaved={replaceSummary}
             onStatusChange={replaceSummary}
             onDelete={remove}
+            onBack={nav.close}
           />
         ) : (
           <div className="empty">左の一覧から話を選ぶか、新しい話を作成してください。</div>

@@ -1,9 +1,17 @@
 export async function api(method, url, body) {
-  const res = await fetch(url, {
-    method,
-    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
+  let res
+  try {
+    res = await fetch(url, {
+      method,
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch (cause) {
+    const error = new Error('ネットワークに接続できません')
+    error.network = true
+    error.cause = cause
+    throw error
+  }
   const data = await res.json().catch(() => ({}))
   if (!res.ok) {
     if (res.status === 401 && !url.startsWith('/api/auth/')) window.location.href = '/admin/login'

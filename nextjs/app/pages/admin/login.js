@@ -27,7 +27,7 @@ export default function Login({ devHint }) {
   }
 
   return (
-    <div className="page login">
+    <div className="app-screen login">
       <Head>
         <title>ログイン</title>
         <meta name="robots" content="noindex" />
