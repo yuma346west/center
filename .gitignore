@@ -3,3 +3,6 @@ mysql/data
 postgres/data
 .idea
 **/.idea
+# deploy secrets / backups
+nextjs/.env
+nextjs/backups/

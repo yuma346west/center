@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>オフライン</title>
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; text-align: center;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+      background: #faf7f2; color: #2b2723; }
+    @media (prefers-color-scheme: dark) { body { background: #1c1a18; color: #e9e4dc; } }
+    button { font: inherit; margin-top: 16px; padding: 12px 24px; border: 0; border-radius: 10px; background: #b5532a; color: #fff; }
+    p { color: #8a8279; line-height: 1.7; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>オフラインです</h1>
+    <p>ネットワークに接続できません。<br>接続が戻ったら再読み込みしてください。</p>
+    <button type="button" onclick="location.reload()">再読み込み</button>
+  </main>
+</body>
+</html>
