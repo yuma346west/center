@@ -28,7 +28,7 @@
 ## 1. さくらのVPS
 
 1. [さくらのVPS](https://vps.sakura.ad.jp/) でサーバーを契約する
-2. OS は **Ubuntu 24.04** を推奨（他の Ubuntu LTS でも可）
+2. OS は **Rocky Linux 9**（または Rocky Linux 8）で問題ありません。Ubuntu が選べない場合はそのままで進めてください
 3. 契約後、**グローバル IP アドレス**を控える
 4. コントロールパネルのパケットフィルター（またはファイアウォール）で次を許可する
    - TCP `22`（SSH）
@@ -38,7 +38,7 @@
 
 完了報告に含めてほしい情報:
 
-- OS（例: Ubuntu 24.04）
+- OS（例: Rocky Linux 9）
 - グローバル IP
 - SSH で入れること（`ssh root@IP` または作成したユーザー）
 
@@ -74,7 +74,37 @@ VPS の IP が返れば OK です。
 
 ## 3. VPS に Docker を入れる
 
-Ubuntu の場合（VPS に SSH して実行）:
+### Rocky Linux の場合（推奨ルート）
+
+VPS に SSH して実行:
+
+```bash
+sudo dnf -y update
+sudo dnf -y install dnf-plugins-core git curl
+sudo dnf config-manager --add-repo https://download.docker.com/linux/centos/docker-ce.repo
+sudo dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo systemctl enable --now docker
+sudo usermod -aG docker "$USER"
+```
+
+firewalld を使っている場合は、コントロールパネルのパケットフィルターとは別に OS 側でも HTTP/HTTPS を開けます:
+
+```bash
+sudo firewall-cmd --permanent --add-service=http
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --reload
+```
+
+SELinux は Rocky の既定（Enforcing）のままで問題ありません。
+
+一度ログアウトして入り直したあと:
+
+```bash
+docker version
+docker compose version
+```
+
+### Ubuntu の場合（選べたとき用）
 
 ```bash
 sudo apt-get update
@@ -86,13 +116,6 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.
 sudo apt-get update
 sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin git
 sudo usermod -aG docker "$USER"
-```
-
-一度ログアウトして入り直したあと:
-
-```bash
-docker version
-docker compose version
 ```
 
 ---
